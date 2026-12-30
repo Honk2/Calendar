@@ -339,19 +339,19 @@ class MonthView(context: Context, attrs: AttributeSet, defStyle: Int) : View(con
         for (i in 0 until min(event.daysCnt, 7 - event.startDayIndex % 7)) {
             verticalOffset = max(verticalOffset, dayVerticalOffsets[event.startDayIndex + i])
         }
-        val xPos = event.startDayIndex % 7 * dayWidth + horizontalOffset
-        val yPos = (event.startDayIndex / 7) * dayHeight
+        var xPos = event.startDayIndex % 7 * dayWidth + horizontalOffset
+        val yPos = (event.startDayIndex / 7) * dayHeight + verticalOffset
         val xPosCenter = xPos + dayWidth / 2
 
         if (verticalOffset - eventTitleHeight * 2 > dayHeight) {
             val paint = getTextPaint(days[event.startDayIndex])
             paint.color = textColor
-            canvas.drawText("...", xPosCenter, yPos + verticalOffset - eventTitleHeight / 2, paint)
+            canvas.drawText("...", xPosCenter, yPos - eventTitleHeight / 2, paint)
             return
         }
 
-        // event background rectangle
-        val backgroundY = yPos + verticalOffset
+        // event background rectangle or vertical bar
+        val backgroundY = yPos
         val bgLeft = xPos + smallPadding
         val bgTop = backgroundY + smallPadding - eventTitleHeight
         var bgRight = xPos - smallPadding + dayWidth * event.daysCnt
@@ -365,20 +365,37 @@ class MonthView(context: Context, attrs: AttributeSet, defStyle: Int) : View(con
             }
         }
 
+        var textAvailWidth = bgRight - bgLeft - smallPadding
+        if (!event.isAllDay && (event.daysCnt < 2)) {
+            if (event.isTask) {
+                val barWidth = eventTitleHeight + smallPadding * 2
+                bgRight = bgLeft + barWidth
+            }
+            else {
+                val barWidth = textPaint.measureText("x") / 2
+                bgRight = bgLeft + barWidth
+                xPos += barWidth
+                textAvailWidth -= barWidth
+            }
+        }
+
         bgRectF.set(bgLeft, bgTop, bgRight, bgBottom)
         canvas.drawRoundRect(bgRectF, BG_CORNER_RADIUS, BG_CORNER_RADIUS, getEventBackgroundColor(event))
 
         val specificEventTitlePaint = getEventTitlePaint(event)
         var taskIconWidth = 0
         if (event.isTask) {
-            val taskIcon = resources.getColoredDrawableWithColor(R.drawable.ic_task_vector, specificEventTitlePaint.color).mutate()
-            val taskIconY = yPos.toInt() + verticalOffset - eventTitleHeight + smallPadding * 2
+            val taskIconColor = event.color.getContrastColor()
+            val taskIcon = resources.getColoredDrawableWithColor(R.drawable.ic_task_vector, taskIconColor).mutate()
+            val taskIconY = yPos.toInt() - eventTitleHeight + smallPadding * 2
             taskIcon.setBounds(xPos.toInt() + smallPadding * 2, taskIconY, xPos.toInt() + eventTitleHeight + smallPadding * 2, taskIconY + eventTitleHeight)
             taskIcon.draw(canvas)
             taskIconWidth += eventTitleHeight + smallPadding
+            textAvailWidth -= taskIconWidth
+            xPos += taskIconWidth
         }
 
-        drawEventTitle(event, canvas, xPos + taskIconWidth, yPos + verticalOffset, bgRight - bgLeft - smallPadding - taskIconWidth, specificEventTitlePaint)
+        drawEventTitle(event, canvas, xPos, yPos, textAvailWidth, specificEventTitlePaint)
 
         for (i in 0 until min(event.daysCnt, 7 - event.startDayIndex % 7)) {
             dayVerticalOffsets.put(event.startDayIndex + i, verticalOffset + eventTitleHeight + smallPadding * 2)
@@ -426,7 +443,7 @@ class MonthView(context: Context, attrs: AttributeSet, defStyle: Int) : View(con
     }
 
     private fun getEventTitlePaint(event: MonthViewEvent): Paint {
-        var paintColor = event.color.getContrastColor()
+        var paintColor = if(event.isAllDay) event.color.getContrastColor() else textColor
         val adjustAlpha = when {
             event.isTask -> dimCompletedTasks && event.isTaskCompleted
             else -> dimPastEvents && event.isPastEvent && !isPrintVersion
